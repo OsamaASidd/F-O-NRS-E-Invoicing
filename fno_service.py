@@ -19,7 +19,8 @@ import requests
 from datetime import datetime
 from msal import ConfidentialClientApplication
 from fno_config import (FNO_TENANT_ID, FNO_CLIENT_ID, FNO_CLIENT_SECRET,
-                        FNO_SCOPE, FNO_DATA_URL, DATA_AREA_ID, API_BASE_URL, KARISHMA)
+                        FNO_SCOPE, FNO_DATA_URL, DATA_AREA_ID, API_BASE_URL, KARISHMA,
+                        PAYMENT_TERMS_MAP, COUNTRY_NAMES)
 from api_client import EInvoiceAPIClient
 from db import db_read_one, db_write
 
@@ -102,6 +103,26 @@ def _cust_regs(acct):
 
 def _cust_tin(acct):
     return _cust_regs(acct).get("TIN")
+
+
+def _address_lines(hdr, cust):
+    """Printed address block: LGA, then 'City Postcode' on one line, country spelled out.
+    Prefers F&O's own formatted FullPrimaryAddress (already includes the LGA line) when
+    available, falling back to the header's discrete invoice-address fields."""
+    full = (cust.get("FullPrimaryAddress") or "").strip()
+    if full:
+        return [ln.strip().rstrip(",") for ln in full.split("\n") if ln.strip()]
+
+    street = (str(hdr.get("InvoiceAddressStreetNumber", "")).strip() + " " +
+              str(hdr.get("InvoiceAddressStreet", "")).strip()).strip()
+    lga = (cust.get("InvoiceAddressCounty") or cust.get("AddressCounty") or "")
+    if lga.isdigit():   # raw county reference code, not a resolved LGA name — skip it
+        lga = ""
+    city_zip = " ".join(p for p in [hdr.get("InvoiceAddressCity", ""),
+                                     hdr.get("InvoiceAddressZipCode", "")] if p)
+    iso = hdr.get("InvoiceAddressCountryRegionISOCode", "") or ""
+    country = COUNTRY_NAMES.get(iso, iso)
+    return [p for p in [street, lga, city_zip, country] if p]
 
 
 # ---------------------------------------------------------------- reads
@@ -288,9 +309,7 @@ def invoice_detail(voucher):
 
     local = db_read_one("SELECT irn, qr_code, status FROM fno_invoices WHERE voucher=?", (voucher,))
     total = float(hdr.get("TotalInvoiceAmount") or (sub_total + tax_total))
-    addr_parts = [str(hdr.get("InvoiceAddressStreetNumber", "")).strip() + " " +
-                  str(hdr.get("InvoiceAddressStreet", "")).strip(),
-                  hdr.get("InvoiceAddressCity", ""), hdr.get("InvoiceAddressZipCode", "")]
+    payment_code = hdr.get("PaymentTermsName", "")
     return {
         "voucher": voucher, "invoice_num": invno,
         "invoice_date": hdr.get("InvoiceDate", "")[:10],
@@ -300,13 +319,7 @@ def invoice_detail(voucher):
             "account": acct,
             "enterprise_number": regs.get("RC", ""),
             "tin": regs.get("TIN", ""),
-            "address_lines": [p.strip() for p in [
-                (str(hdr.get("InvoiceAddressStreetNumber", "")).strip() + " " +
-                 str(hdr.get("InvoiceAddressStreet", "")).strip()).strip(),
-                hdr.get("InvoiceAddressCity", ""),
-                (hdr.get("InvoiceAddressZipCode", "") or "") + ", " +
-                (hdr.get("InvoiceAddressCountryRegionISOCode", "") or ""),
-            ] if p and p != ","],
+            "address_lines": _address_lines(hdr, cust),
             "email": cust.get("PrimaryContactEmail", ""),
             "phone": cust.get("PrimaryContactPhone", ""),
         },
@@ -316,7 +329,7 @@ def invoice_detail(voucher):
             "your_reference": hdr.get("CustomersOrderReference", ""),
             "delivery_terms": hdr.get("DeliveryTermsCode", ""),
             "invoice_account": acct,
-            "payment": hdr.get("PaymentTermsName", ""),
+            "payment": PAYMENT_TERMS_MAP.get(payment_code, payment_code),
             "due_date": (hdr.get("DueDate", "") or hdr.get("InvoiceDate", ""))[:10],
         },
         "lines": det_lines,

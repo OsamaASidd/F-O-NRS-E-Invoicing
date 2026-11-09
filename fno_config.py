@@ -63,6 +63,19 @@ BANK_ACCOUNTS = [
 # --- VAT details block on the printed invoice ---
 VAT_CODE = _env("SUPPLIER_VAT_CODE", "NG-STD")
 
+# --- F&O payment-term code -> full printed description ---
+# SalesInvoiceJournalHeaders only exposes the short PaymentTermsName code (e.g. "Prepay");
+# our service account lacks read access to F&O's PaymentTerms master entity, so the
+# human-readable text is mapped here instead. Extend as new codes come up.
+PAYMENT_TERMS_MAP = {
+    "Prepay": "Full prepayment",
+}
+
+# --- Country ISO code -> printed name (F&O only gives the ISO code) ---
+COUNTRY_NAMES = {
+    "NG": "Nigeria",
+}
+
 # --- Printed invoice footer notice ---
 INVOICE_NOTICE = _env("INVOICE_NOTICE",
     "Please inspect all goods at collection. Goods accepted in good condition are not eligible for refund or exchange.")

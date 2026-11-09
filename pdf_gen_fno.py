@@ -5,6 +5,13 @@ Render a Karishma invoice PDF that mirrors the D365 F&O invoice print layout
 (per the client's SalesModTemplate Excel export: fonts, colors, borders),
 with the NRS IRN and QR code added at the bottom of the page.
 Uses reportlab only (no extra deps).
+
+Font note: the client's template specifies Aptos / Aptos Display. Those font
+files aren't installed on this machine (Aptos ships inside Microsoft 365's
+font cache, not as plain .ttf files) so Calibri — the same Office font family
+lineage, and the font Aptos replaced as the Office default — is embedded here
+as the closest available match. Swap CALIBRI_* paths below for real Aptos
+.ttf/.otf files to get an exact match.
 """
 
 import io
@@ -15,6 +22,8 @@ from datetime import datetime
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.graphics import renderPDF
@@ -31,12 +40,31 @@ LABEL_GREY = (0x59 / 255, 0x59 / 255, 0x59 / 255)   # field labels (Invoice deta
 DARK       = (0x1A / 255, 0x1A / 255, 0x1A / 255)   # values / body text
 BLACK      = (0x00, 0x00, 0x00)                     # bold supplier name in footer
 RED        = (0.78, 0.09, 0.11)                     # logo-fallback tile only
-LINE       = (0x76 / 255, 0x76 / 255, 0x76 / 255)   # thin rule color (matches template's grey borders)
+LINE       = (0x76 / 255, 0x76 / 255, 0x76 / 255)   # table header rule / first+last item hairline
+LINE_SOFT  = (0xE0 / 255, 0xE0 / 255, 0xE0 / 255)   # totals + VAT-details + inter-item dividers
+
+# ---- font registration (Calibri standing in for Aptos/Aptos Display — see module docstring) ----
+FONT, FONT_BOLD, FONT_LIGHT = "Helvetica", "Helvetica-Bold", "Helvetica"
+try:
+    _FONTS_DIR = r"C:\Windows\Fonts"
+    pdfmetrics.registerFont(TTFont("Calibri", os.path.join(_FONTS_DIR, "calibri.ttf")))
+    pdfmetrics.registerFont(TTFont("Calibri-Bold", os.path.join(_FONTS_DIR, "calibrib.ttf")))
+    pdfmetrics.registerFont(TTFont("Calibri-Light", os.path.join(_FONTS_DIR, "calibril.ttf")))
+    FONT, FONT_BOLD, FONT_LIGHT = "Calibri", "Calibri-Bold", "Calibri-Light"
+except Exception as e:
+    logger.warning(f"Could not load Calibri, falling back to Helvetica: {e}")
 
 
 def _money(v):
     try:
         return f"{float(v):,.2f}"
+    except Exception:
+        return "-"
+
+
+def _qty(v):
+    try:
+        return f"{float(v):,.0f}"
     except Exception:
         return "-"
 
@@ -111,19 +139,19 @@ def _logo(c, x, top_y, height=49.0, max_w=230.0):
     c.setFillColorRGB(*RED)
     c.rect(x, top_y - height, height, height, fill=1, stroke=0)
     c.setFillColorRGB(1, 1, 1)
-    c.setFont("Helvetica-Bold", 20)
+    c.setFont(FONT_BOLD, 20)
     c.drawCentredString(x + height / 2, top_y - height + 10, "K")
     c.setFillColorRGB(*DARK)
-    c.setFont("Helvetica-Bold", 22)
+    c.setFont(FONT_BOLD, 22)
     c.drawString(x + height + 8, top_y - height + 10, "KARISHMA")
 
 
 def _field(c, x, y, label, value, val_x, val_bold=False, label_color=LABEL_GREY, val_color=DARK, size=7.5):
-    c.setFont("Helvetica", size)
+    c.setFont(FONT, size)
     c.setFillColorRGB(*label_color)
     c.drawString(x, y, label)
     c.setFillColorRGB(*val_color)
-    c.setFont("Helvetica-Bold" if val_bold else "Helvetica", size + 0.5)
+    c.setFont(FONT_BOLD if val_bold else FONT, size + 0.5)
     c.drawString(val_x, y, str(value or ""))
 
 
@@ -139,21 +167,21 @@ def generate(detail, out_path):
     _logo(c, L, H - 24)
     title = "Credit Note" if detail["is_credit_note"] else "Invoice"
     c.setFillColorRGB(*DARK)
-    c.setFont("Helvetica", 22)
+    c.setFont(FONT_LIGHT, 22)
     c.drawString(L, H - 108, title)
 
     # ---- two info columns ----
     ly = H - 148
-    c.setFont("Helvetica", 7.5); c.setFillColorRGB(*GREY_LIGHT)
+    c.setFont(FONT, 7.5); c.setFillColorRGB(*GREY_LIGHT)
     c.drawString(L, ly, "Invoice for")
     c.drawString(320, ly, "Invoice details")
     ly -= 14
-    c.setFont("Helvetica-Bold", 9); c.setFillColorRGB(*DARK)
+    c.setFont(FONT_BOLD, 9); c.setFillColorRGB(*DARK)
     c.drawString(L, ly, cust["name"])
 
     # left column: address directly under the name, then registration + contact
     yy = ly - 13
-    c.setFont("Helvetica", 8); c.setFillColorRGB(*DARK)
+    c.setFont(FONT, 8); c.setFillColorRGB(*DARK)
     for al in cust.get("address_lines", []):
         for line in _wrap(al, 62):
             c.drawString(L, yy, line); yy -= 11
@@ -188,7 +216,7 @@ def generate(detail, out_path):
     cols = {"desc": L, "qty": 256, "unit": 260, "price": 340,
             "disc": 388, "amt": 448, "vat": 500, "gross": R}
     c.setStrokeColorRGB(*LINE); c.setLineWidth(0.6)
-    c.setFont("Helvetica-Bold", 6.5); c.setFillColorRGB(*DARK)
+    c.setFont(FONT_BOLD, 6.5); c.setFillColorRGB(*DARK)
     c.drawString(cols["desc"], ty, "Description")
     c.drawRightString(cols["qty"], ty, "Quantity")
     c.drawString(cols["unit"], ty, "Unit")
@@ -200,12 +228,13 @@ def generate(detail, out_path):
     c.line(L, ty - 4, R, ty - 4)      # only a bottom rule under the header (matches template)
     ty -= 18
 
-    for ln in detail["lines"]:
+    n_lines = len(detail["lines"])
+    for i, ln in enumerate(detail["lines"]):
         dlines = _wrap(ln["description"], 46)[:2]
-        c.setFillColorRGB(*DARK); c.setFont("Helvetica", 7)
+        c.setFillColorRGB(*DARK); c.setFont(FONT, 7)
         c.drawString(cols["desc"], ty, dlines[0])
-        c.setFont("Helvetica", 6.8)
-        c.drawRightString(cols["qty"], ty, f"{ln['quantity']:,.2f}")
+        c.setFont(FONT, 6.8)
+        c.drawRightString(cols["qty"], ty, _qty(ln["quantity"]))
         c.drawString(cols["unit"], ty, ln["unit"])
         c.drawRightString(cols["price"], ty, _money(ln["unit_price"]))
         c.drawRightString(cols["disc"], ty, "-" if not ln["discount"] else _money(ln["discount"]))
@@ -214,33 +243,35 @@ def generate(detail, out_path):
         c.drawRightString(cols["gross"], ty, _money(ln["gross"]))
         sub_y = ty
         if len(dlines) > 1:
-            c.setFillColorRGB(*DARK); c.setFont("Helvetica", 7)
+            c.setFillColorRGB(*DARK); c.setFont(FONT, 7)
             c.drawString(cols["desc"], ty - 9, dlines[1])
             sub_y = ty - 9
-        # sub row 1: item number / HS-ISIC
-        c.setFillColorRGB(*GREY_LIGHT); c.setFont("Helvetica", 6)
+        # single detail sub-row: item number / category / HS-ISIC / tax rate / currency
+        c.setFillColorRGB(*GREY_LIGHT); c.setFont(FONT, 6)
         c.drawString(cols["desc"], sub_y - 9, f"Item number  {str(ln['item']).split('-')[0]}")
+        c.drawString(cols["desc"] + 90, sub_y - 9, (f"Category  {ln['category']}")[:45])
         c.drawString(cols["price"], sub_y - 9, f"HS/ISIC  {ln['hs_isic']}")
-        # sub row 2: category / tax rate / currency
-        c.drawString(cols["desc"], sub_y - 18, (f"Category  {ln['category']}")[:50])
-        c.drawRightString(cols["vat"], sub_y - 18, f"Tax rate  VAT {ln['tax_rate']}%")
-        c.drawRightString(cols["gross"], sub_y - 18, f"Currency  {cur}")
-        ty = sub_y - 18 - 10
+        c.drawRightString(cols["vat"], sub_y - 9, f"Tax rate  VAT {ln['tax_rate']}%")
+        c.drawRightString(cols["gross"], sub_y - 9, f"Currency  {cur}")
+        ty = sub_y - 9 - 18
+        is_last = (i == n_lines - 1)
+        c.setStrokeColorRGB(*(LINE if is_last else LINE_SOFT)); c.setLineWidth(0.6)
+        c.line(L, ty + 9, R, ty + 9)   # first/last hairline darker, in-between ones lighter
         if ty < 240:  # page break guard (leaves room for totals/VAT/footer below)
             c.showPage(); ty = H - 60
 
-    ty -= 4
+    ty -= 8
 
     # ---- payment instructions (left) + totals (right) ----
     py = ty
-    c.setFont("Helvetica", 8.5); c.setFillColorRGB(*LABEL_GREY)
+    c.setFont(FONT, 8.5); c.setFillColorRGB(*LABEL_GREY)
     c.drawString(L, py, "Payment instructions"); py -= 13
-    c.setFont("Helvetica", 7); c.setFillColorRGB(*LABEL_GREY)
+    c.setFont(FONT, 7); c.setFillColorRGB(*LABEL_GREY)
     c.drawString(L, py, "Bank name")
     c.drawString(L + 130, py, "Account number")
     c.drawString(L + 220, py, "Account name")
     py -= 12
-    c.setFillColorRGB(*DARK); c.setFont("Helvetica", 7.5)
+    c.setFillColorRGB(*DARK); c.setFont(FONT, 7.5)
     for b in BANK_ACCOUNTS:
         c.drawString(L, py, b["bank_name"])
         c.drawString(L + 130, py, b["account_number"])
@@ -256,82 +287,81 @@ def generate(detail, out_path):
         ("Rounding", "-"),
     ]
     for lbl, val in tot:
-        c.setFont("Helvetica", 7.5); c.setFillColorRGB(*LABEL_GREY)
-        c.drawRightString(R - 90, ty2, lbl)
-        c.setFillColorRGB(*DARK); c.setFont("Helvetica", 8)
+        c.setFont(FONT, 7.5); c.setFillColorRGB(*LABEL_GREY)
+        c.drawString(R - 140, ty2, lbl)
+        c.setFillColorRGB(*DARK); c.setFont(FONT, 8)
         c.drawRightString(R, ty2, val); ty2 -= 13
-    c.setStrokeColorRGB(*LINE); c.line(R - 110, ty2 + 7, R, ty2 + 7)   # rule between Rounding and Total
+    c.setStrokeColorRGB(*LINE_SOFT); c.line(R - 140, ty2 + 7, R, ty2 + 7)   # rule between Rounding and Total
     ty2 -= 3
-    c.setFont("Helvetica-Bold", 9); c.setFillColorRGB(*DARK)
-    c.drawRightString(R - 90, ty2, "Total")
+    c.setFont(FONT_BOLD, 9); c.setFillColorRGB(*DARK)
+    c.drawString(R - 140, ty2, "Total")
     c.drawRightString(R, ty2, _money(detail["total"])); ty2 -= 13
-    c.setFont("Helvetica", 7.5); c.setFillColorRGB(*LABEL_GREY)
-    c.drawRightString(R - 90, ty2, "Currency")
-    c.setFillColorRGB(*DARK); c.setFont("Helvetica", 8)
+    c.setFont(FONT, 7.5); c.setFillColorRGB(*LABEL_GREY)
+    c.drawString(R - 140, ty2, "Currency")
+    c.setFillColorRGB(*DARK); c.setFont(FONT, 8)
     c.drawRightString(R, ty2, cur); ty2 -= 13
-    c.setFont("Helvetica", 7.5); c.setFillColorRGB(*LABEL_GREY)
-    c.drawRightString(R - 90, ty2, "Due date")
-    c.setFillColorRGB(*DARK); c.setFont("Helvetica", 8)
+    c.setFont(FONT, 7.5); c.setFillColorRGB(*LABEL_GREY)
+    c.drawString(R - 140, ty2, "Due date")
+    c.setFillColorRGB(*DARK); c.setFont(FONT, 8)
     c.drawRightString(R, ty2, _fmt_date(refs.get("due_date")))
 
     by = min(py, ty2) - 16
 
-    # ---- VAT details ----
+    # ---- VAT details (first column left-aligned, the rest right-aligned) ----
     blended_rate = (round(detail["tax_total"] / detail["sub_total"] * 100, 1)
                     if detail["sub_total"] else 0.0)
-    c.setFont("Helvetica", 8.5); c.setFillColorRGB(*GREY_LIGHT)
+    c.setFont(FONT, 8.5); c.setFillColorRGB(*GREY_LIGHT)
     c.drawString(L, by, "VAT details"); by -= 13
 
-    vcols = [L, L + 110, L + 220, L + 350, R - 50]
-    c.setFont("Helvetica", 6.8); c.setFillColorRGB(*GREY_LIGHT)
-    for x, lbl in zip(vcols, ["Non-taxable", "Taxable", "Reverse charge balance",
-                              "Reverse charge amount", "Currency"]):
-        c.drawString(x, by, lbl)
-    c.setStrokeColorRGB(*LINE); c.line(L, by - 3, R, by - 3)
+    vcols_right = [L + 230, L + 350, L + 470, R]
+    c.setFont(FONT, 6.8); c.setFillColorRGB(*GREY_LIGHT)
+    c.drawString(L, by, "Non-taxable")
+    for x, lbl in zip(vcols_right, ["Taxable", "Reverse charge balance",
+                                     "Reverse charge amount", "Currency"]):
+        c.drawRightString(x, by, lbl)
+    c.setStrokeColorRGB(*LINE_SOFT); c.line(L, by - 3, R, by - 3)
     by -= 14
-    c.setFillColorRGB(*GREY_LIGHT); c.setFont("Helvetica", 7.5)
-    for x, val in zip(vcols, ["-", _money(detail["sub_total"]), "-", "-", cur]):
-        c.drawString(x, by, val)
+    c.setFillColorRGB(*GREY_LIGHT); c.setFont(FONT, 7.5)
+    c.drawString(L, by, "-")
+    for x, val in zip(vcols_right, [_money(detail["sub_total"]), "-", "-", cur]):
+        c.drawRightString(x, by, val)
     by -= 15
 
-    c.setFont("Helvetica", 6.8); c.setFillColorRGB(*GREY_LIGHT)
-    for x, lbl in zip(vcols, ["Print code", "VAT code", "Amount origin", "VAT amount", "Currency"]):
-        c.drawString(x, by, lbl)
-    c.setStrokeColorRGB(*LINE); c.line(L, by - 3, R, by - 3)
+    c.setFont(FONT, 6.8); c.setFillColorRGB(*GREY_LIGHT)
+    c.drawString(L, by, "Print code")
+    for x, lbl in zip(vcols_right, ["VAT code", "Amount origin", "VAT amount", "Currency"]):
+        c.drawRightString(x, by, lbl)
+    c.setStrokeColorRGB(*LINE_SOFT); c.line(L, by - 3, R, by - 3)
     by -= 14
-    c.setFillColorRGB(*GREY_LIGHT); c.setFont("Helvetica", 7.5)
-    for x, val in zip(vcols, [f"VAT {blended_rate}%", VAT_CODE, _money(detail["sub_total"]),
-                              _money(detail["tax_total"]), cur]):
-        c.drawString(x, by, val)
+    c.setFillColorRGB(*GREY_LIGHT); c.setFont(FONT, 7.5)
+    c.drawString(L, by, f"VAT {blended_rate}%")
+    for x, val in zip(vcols_right, [VAT_CODE, _money(detail["sub_total"]),
+                                     _money(detail["tax_total"]), cur]):
+        c.drawRightString(x, by, val)
     by -= 16
 
-    # Invoice reference number + IRN on the same row
-    c.setFont("Helvetica", 7.5); c.setFillColorRGB(*GREY_LIGHT)
+    # "Invoice reference number" shows the IRN as its value — no separate "IRN" label
+    c.setFont(FONT, 7.5); c.setFillColorRGB(*GREY_LIGHT)
     c.drawString(L, by, "Invoice reference number")
-    c.setFillColorRGB(*DARK); c.setFont("Helvetica", 8)
-    c.drawString(L + 150, by, str(refs.get("invoice_reference_number") or ""))
-    if detail.get("irn"):
-        c.setFont("Helvetica", 7.5); c.setFillColorRGB(*GREY_LIGHT)
-        c.drawString(L + 260, by, "IRN")
-        c.setFont("Helvetica-Bold", 6.5); c.setFillColorRGB(*DARK)
-        c.drawString(L + 282, by, detail["irn"])
+    c.setFillColorRGB(*DARK); c.setFont(FONT_BOLD, 7)
+    c.drawString(L + 150, by, detail.get("irn") or refs.get("invoice_reference_number") or "")
     by -= 20
 
     # ---- notice / thank-you ----
-    c.setFont("Helvetica", 7.5); c.setFillColorRGB(*DARK)
+    c.setFont(FONT, 7.5); c.setFillColorRGB(*DARK)
     c.drawString(L, by, INVOICE_NOTICE); by -= 12
-    c.setFont("Helvetica-Bold", 7.5)
+    c.setFont(FONT_BOLD, 7.5)
     c.drawString(L, by, INVOICE_THANKS)
 
     # ---- QR (bottom-right; no footer rule — template has none) ----
     if detail.get("irn"):
         _qr_flowable(c, detail["irn"], detail.get("qr_url"), R - 56, 55, 56)
 
-    # ---- footer (no divider line; Aptos-matched colors/sizes/weights) ----
-    c.setFont("Helvetica-Bold", 8); c.setFillColorRGB(*BLACK)
+    # ---- footer (no divider line) ----
+    c.setFont(FONT_BOLD, 8); c.setFillColorRGB(*BLACK)
     c.drawString(L, 20, sup["name"])
-    name_w = c.stringWidth(sup["name"], "Helvetica-Bold", 8)
-    c.setFont("Helvetica", 8); c.setFillColorRGB(*DARK)
+    name_w = c.stringWidth(sup["name"], FONT_BOLD, 8)
+    c.setFont(FONT, 8); c.setFillColorRGB(*DARK)
     c.drawString(L + name_w + 14, 20, f"RC {sup['rc']}     TIN {sup['tin']}")
     c.setFillColorRGB(*GREY_LIGHT)
     c.drawRightString(R, 20, "1 of 1")
