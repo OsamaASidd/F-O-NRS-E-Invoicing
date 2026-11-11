@@ -122,9 +122,9 @@ def _png_size(path):
     return None
 
 
-def _logo(c, x, top_y, height=49.0, max_w=230.0):
+def _logo(c, x, top_y, height=38.16, max_w=178.0):
     """Draw the logo so its TOP edge sits at top_y, scaled to `height` keeping aspect
-    (~38-39% of the A4 page width, per client feedback)."""
+    (2.47in x 0.53in, per client spec)."""
     p = SUPPLIER_PROFILE.get("logo_path")
     if p and os.path.exists(p):
         sz = _png_size(p)
@@ -355,7 +355,7 @@ def generate(detail, out_path):
 
     # ---- QR (bottom-right; no footer rule — template has none) ----
     if detail.get("irn"):
-        _qr_flowable(c, detail["irn"], detail.get("qr_url"), R - 56, 55, 56)
+        _qr_flowable(c, detail["irn"], detail.get("qr_url"), R - 72, 40, 72)
 
     # ---- footer (no divider line) ----
     c.setFont(FONT_BOLD, 8); c.setFillColorRGB(*BLACK)
