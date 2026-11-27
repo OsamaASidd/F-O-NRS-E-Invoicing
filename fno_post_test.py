@@ -64,9 +64,8 @@ def main():
                 "$filter": f"dataAreaId eq '{DATA_AREA_ID}' and CustomerAccount eq '{acct}'"})
     cust = cust[0] if cust else {}
     cust_name = cust.get("OrganizationName") or cust.get("CustomerName") or f"Customer {acct}"
-    cust_tin = (cust.get("PrimaryContactEmail") and None) or \
-        cust.get("TaxExemptNumber") or cust.get("VATNum") or "00000000-0001"
-    print(f"[3] Customer {acct}: {cust_name} | TIN {cust_tin}")
+    cust_tin = cust.get("TaxExemptNumber") or cust.get("VATNum") or None
+    print(f"[3] Customer {acct}: {cust_name} | TIN {cust_tin or '(none — B2C)'}")
 
     # 4. build Cryptware payload
     api_lines = []
@@ -98,12 +97,12 @@ def main():
         "due_date": issue_date,
         "invoice_type_code": "381",
         "document_currency_code": hdr.get("CurrencyCode", "NGN"),
-        "transaction_category": "B2B",
+        "transaction_category": "B2B" if cust_tin else "B2C",
         "accounting_customer_party": {
             "party_name": cust_name,
             "email": cust.get("PrimaryContactEmail") or "noemail@placeholder.com",
             "telephone": cust.get("PrimaryContactPhone") or "+2340000000000",
-            "tin": cust_tin,
+            **({"tin": cust_tin} if cust_tin else {}),
             "business_description": "Customer",
             "postal_address": {
                 "street_name": hdr.get("InvoiceAddressStreet") or "N/A",

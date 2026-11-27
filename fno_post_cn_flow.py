@@ -39,12 +39,15 @@ def build(invno, voucher, type_code, cancel_refs=None):
             "price_amount": price, "hsn_code": "9820.10", "price_unit": "EA", "product_category": "General",
             "tax_rate": rate, "tax_category_id": "STANDARD_VAT" if rate>0 else "ZERO_VAT",
             "discount_rate": 0, "internal_id": ln.get("ProductNumber") or voucher})
+    cust_tin = cust.get("TaxExemptNumber") or cust.get("VATNum") or None
     p = {"document_identifier": f"{voucher}-KL-{issue.replace('-','')}", "invoice_type": "STANDARD",
         "issue_date": issue, "due_date": issue, "invoice_type_code": type_code,
-        "document_currency_code": hdr.get("CurrencyCode","NGN"), "transaction_category": "B2B",
+        "document_currency_code": hdr.get("CurrencyCode","NGN"),
+        "transaction_category": "B2B" if cust_tin else "B2C",
         "accounting_customer_party": {"party_name": cust.get("OrganizationName") or f"Customer {acct}",
             "email": cust.get("PrimaryContactEmail") or "noemail@placeholder.com",
-            "telephone": cust.get("PrimaryContactPhone") or "+2340000000000", "tin": "00000000-0001",
+            "telephone": cust.get("PrimaryContactPhone") or "+2340000000000",
+            **({"tin": cust_tin} if cust_tin else {}),
             "business_description": "Customer", "postal_address": {"street_name": hdr.get("InvoiceAddressStreet") or "N/A",
                 "city_name": hdr.get("InvoiceAddressCity") or "Lagos", "postal_zone": hdr.get("InvoiceAddressZipCode") or "100001",
                 "country": hdr.get("InvoiceAddressCountryRegionISOCode") or "NG"}},

@@ -127,8 +127,10 @@ python diag_fno.py        # read-only: token + entity access probe
 | Unit of measure | line `SalesUnitSymbol` |
 | Phone | customer phone, normalized to E.164 (`+234…`) |
 
-If TIN/HSN/phone are missing or malformed in F&O, **Preview** flags a warning and the payload falls
-back to a placeholder — populate the master data in F&O for a clean, compliant invoice.
+If HSN/phone are missing or malformed in F&O, **Preview** flags a warning and the payload falls back
+to a placeholder — populate the master data in F&O for a clean, compliant invoice. A missing **TIN**
+is not a placeholder case: the invoice is submitted as `transaction_category: B2C` with no `tin`
+field, rather than a fake TIN forced through as B2B (Cryptware rejects an all-zero TIN segment).
 
 ---
 

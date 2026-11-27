@@ -60,15 +60,18 @@ for ln in lines:
         "tax_category_id": "STANDARD_VAT" if rate > 0 else "ZERO_VAT",
         "discount_rate": 0, "internal_id": ln.get("ProductNumber") or VOUCHER})
 
+cust_tin = cust.get("TaxExemptNumber") or cust.get("VATNum") or None
+
 payload = {
     "document_identifier": f"{VOUCHER}-KL-{issue_date.replace('-', '')}",
     "invoice_type": "STANDARD", "issue_date": issue_date, "due_date": issue_date,
     "invoice_type_code": "380",   # 380 = Credit Note
-    "document_currency_code": hdr.get("CurrencyCode", "NGN"), "transaction_category": "B2B",
+    "document_currency_code": hdr.get("CurrencyCode", "NGN"),
+    "transaction_category": "B2B" if cust_tin else "B2C",
     "accounting_customer_party": {
         "party_name": cust_name, "email": cust.get("PrimaryContactEmail") or "noemail@placeholder.com",
         "telephone": cust.get("PrimaryContactPhone") or "+2340000000000",
-        "tin": "00000000-0001", "business_description": "Customer",
+        **({"tin": cust_tin} if cust_tin else {}), "business_description": "Customer",
         "postal_address": {"street_name": hdr.get("InvoiceAddressStreet") or "N/A",
             "city_name": hdr.get("InvoiceAddressCity") or "Lagos",
             "postal_zone": hdr.get("InvoiceAddressZipCode") or "100001",

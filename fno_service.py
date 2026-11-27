@@ -199,29 +199,33 @@ def build_payload(voucher):
 
     phone = _e164(cust.get("PrimaryContactPhone"))
     if not tin:
-        warnings.append("No TIN found for customer")
+        warnings.append("No TIN found for customer — submitting as B2C")
     if not phone:
         warnings.append("Customer phone missing/invalid")
+
+    accounting_customer_party = {
+        "party_name": cust.get("OrganizationName") or f"Customer {acct}",
+        "email": cust.get("PrimaryContactEmail") or "noemail@placeholder.com",
+        "telephone": phone or "+2340000000000",
+        "business_description": "Trading",
+        "postal_address": {
+            "street_name": (str(hdr.get("InvoiceAddressStreetNumber", "")) + " " +
+                            str(hdr.get("InvoiceAddressStreet", ""))).strip() or "N/A",
+            "city_name": hdr.get("InvoiceAddressCity") or "Lagos",
+            "postal_zone": hdr.get("InvoiceAddressZipCode") or "100001",
+            "country": hdr.get("InvoiceAddressCountryRegionISOCode") or "NG",
+        },
+    }
+    if tin:
+        accounting_customer_party["tin"] = tin
 
     payload = {
         "document_identifier": f"{voucher}-KL-{issue.replace('-', '')}",
         "invoice_type": "STANDARD", "issue_date": issue, "due_date": issue,
         "invoice_type_code": "380" if iscn else "381",
         "document_currency_code": hdr.get("CurrencyCode", "NGN"),
-        "transaction_category": "B2B",
-        "accounting_customer_party": {
-            "party_name": cust.get("OrganizationName") or f"Customer {acct}",
-            "email": cust.get("PrimaryContactEmail") or "noemail@placeholder.com",
-            "telephone": phone or "+2340000000000", "tin": tin or "00000000-0001",
-            "business_description": "Trading",
-            "postal_address": {
-                "street_name": (str(hdr.get("InvoiceAddressStreetNumber", "")) + " " +
-                                str(hdr.get("InvoiceAddressStreet", ""))).strip() or "N/A",
-                "city_name": hdr.get("InvoiceAddressCity") or "Lagos",
-                "postal_zone": hdr.get("InvoiceAddressZipCode") or "100001",
-                "country": hdr.get("InvoiceAddressCountryRegionISOCode") or "NG",
-            },
-        },
+        "transaction_category": "B2B" if tin else "B2C",
+        "accounting_customer_party": accounting_customer_party,
         "invoice_lines": al,
     }
     if iscn:
